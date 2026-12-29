@@ -66,11 +66,17 @@ throw last}
 async function save(){try{const L=JSON.parse(localStorage.getItem('exams')||'[]').filter(x=>x.key!==rec.key);L.push(rec);localStorage.setItem('exams',JSON.stringify(L));return true}catch(e){return false}}
 const b64=blob=>new Promise((ok,no)=>{const r=new FileReader();r.onload=()=>ok(r.result.split(',')[1]);r.onerror=()=>no(Error('قراءة'));r.readAsDataURL(blob)});
 const script=src=>new Promise((ok,no)=>{const x=document.createElement('script');x.src=src;x.onload=ok;x.onerror=()=>no(Error('تعذّر تحميل قارئ Word'));document.head.appendChild(x)});
+async function docxText(buf){const v=new DataView(buf),dec=new TextDecoder();let e=buf.byteLength-22;while(e>=0&&v.getUint32(e,true)!==0x06054b50)e--;if(e<0)throw Error('الملف ليس docx سليمًا');
+let p=v.getUint32(e+16,true);for(let n=v.getUint16(e+10,true);n>0;n--){const len=v.getUint16(p+28,true),name=dec.decode(new Uint8Array(buf,p+46,len));
+if(name==='word/document.xml'){const at=v.getUint32(p+42,true),start=at+30+v.getUint16(at+26,true)+v.getUint16(at+28,true);let data=new Blob([new Uint8Array(buf,start,v.getUint32(p+20,true))]);
+if(v.getUint16(p+10,true)===8){if(!window.DecompressionStream)throw Error('حدّث متصفّح Chrome');data=await new Response(data.stream().pipeThrough(new DecompressionStream('deflate-raw'))).blob()}
+const x=new DOMParser().parseFromString(await data.text(),'application/xml');
+return[...x.getElementsByTagName('w:p')].map(q=>[...q.getElementsByTagName('*')].map(t=>t.tagName==='w:t'?t.textContent:t.tagName==='w:tab'?'\t':t.tagName==='w:br'?'\n':'').join('')).join('\n')}
+p+=46+len+v.getUint16(p+30,true)+v.getUint16(p+32,true)}throw Error('لم أجد متن المستند')}
 async function shrink(f){const im=await createImageBitmap(f),z=Math.min(1,1800/Math.max(im.width,im.height)),cv=document.createElement('canvas');cv.width=im.width*z;cv.height=im.height*z;cv.getContext('2d').drawImage(im,0,0,cv.width,cv.height);return{mime:'image/jpeg',data:cv.toDataURL('image/jpeg',.85).split(',')[1]}}
 async function readFiles(){
 if(mode==='word'){const f=picked[0];if(/\.(txt|md)$/i.test(f.name))return(await f.text()).slice(0,30000);
-if(!/\.docx$/i.test(f.name))throw Error('المقبول docx أو txt');if(!window.mammoth)await script('https://cdn.jsdelivr.net/npm/mammoth@1.8.0/mammoth.browser.min.js');
-return(await mammoth.extractRawText({arrayBuffer:await f.arrayBuffer()})).value.slice(0,30000)}
+if(!/\.docx$/i.test(f.name))throw Error('المقبول docx أو txt');return(await docxText(await f.arrayBuffer())).slice(0,30000)}
 const pdf=mode==='pdf';if(!pdf&&picked.length>30)throw Error('حتى ٣٠ صورة');
 let doc,list=[];
 if(pdf){doc=await openPdf();const n=doc.numPages,x=Number(range.from)||0,y=Number(range.to)||0;
