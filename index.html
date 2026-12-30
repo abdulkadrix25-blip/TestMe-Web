@@ -84,11 +84,13 @@ const pdf=mode==='pdf';if(!pdf&&picked.length>30)throw Error('حتى ٣٠ صور
 let doc,list=[];
 if(pdf){doc=await openPdf();const n=doc.numPages,x=Number(range.from)||0,y=Number(range.to)||0;
 if(x<1||y<x||y>n)throw Error('حدّد الصفحات بين ١ و'+N(n));if(y-x>199)throw Error('حتى ٢٠٠ صفحة في المرة');for(let p=x;p<=y;p++)list.push(p)}else list=picked.map((_,i)=>i+1);
-const out=[],skipped=[],why=[],t0=Date.now();
+const out=[],skipped=[],why=[],t0=Date.now();preview='';
 for(const p of list){const f=pdf?picked[0]:picked[p-1],id='pg4|'+get('rmode','mid')+'|'+f.name+'|'+f.size+'|'+(pdf?p:0);let r=JSON.parse(localStorage.getItem(id)||'null');
-if(!r){const files=views(pdf?await pageCanvas(doc,p):await imgCanvas(f));const got=[];let kind='متن';
+if(r&&!(r.text?.trim().length>20))r=null;
+if(!r){const cv=pdf?await pageCanvas(doc,p):await imgCanvas(f);if(!preview){const t=document.createElement('canvas');t.width=300;t.height=300*cv.height/cv.width;t.getContext('2d').drawImage(cv,0,0,t.width,t.height);preview=t.toDataURL('image/jpeg',.8)}
+let files=views(cv),note='';if(pdf&&blank(cv)){if(picked[0].size>14e6)throw Error('لم تُرسم الصفحة '+p+' على هذا الهاتف، والملف أكبر من أن يُرسل كاملًا');files=[{mime:'application/pdf',data:await b64(picked[0])}];note='المرفق ملف كامل: انسخ الصفحة رقم '+p+' بترتيب الملف وحدها دون غيرها.\n'}const got=[];let kind='متن';
 const say=t=>status.textContent='صفحة '+N(p)+' ('+N(out.length+skipped.length+1)+' من '+N(list.length)+')، '+t;
-const read=async(k,extra,strong)=>{const t=(await patient(RULES+PASS[k]+extra,files,strong,true)).replace(/```\w*/g,'').trim(),h=t.match(/^[*#\s]*النوع\s*:\s*\**\s*(\S+)[^\n]*\n?/);got[k]=h?t.slice(h[0].length).trim():t;if(h)kind=h[1].replace(/[^\u0621-\u064A]/g,'')};
+const read=async(k,extra,strong)=>{const t=(await patient(note+RULES+PASS[k]+extra,files,strong,true)).replace(/```\w*/g,'').trim(),h=t.match(/^[*#\s]*النوع\s*:\s*\**\s*(?:\[)?([\u0621-\u0652]+)(?:\])?[ \t\*\.،:\-]*\n?/);got[k]=h?t.slice(h[0].length).trim():t;if(h)kind=h[1].replace(/[^\u0621-\u064A]/g,'')};
 const rm=get('rmode','mid'),mins=N(Math.round((Date.now()-t0)/60000));
 if(rm==='fast'){say('قراءة واحدة، مضى '+mins+' د');await read(0,'',true);got[3]=got[0]}
 else{say('قراءتان مستقلتان، مضى '+mins+' د');await Promise.all([read(0,''),read(1,'')]);
@@ -96,7 +98,7 @@ if(rm==='mid'&&flat(got[0])===flat(got[1]))got[3]=got[0];
 else{say('الفصل بين القراءتين…');await read(2,'\nالنسخة الأولى:\n'+got[0]+'\nالنسخة الثانية:\n'+got[1],true);got[3]=got[2];
 if(rm==='max'){say('التدقيق الأخير…');await read(3,'\nالنسخة المعتمدة:\n'+got[2],true)}}}
 const text=got[3];
-r={text,kind};try{localStorage.setItem(id,JSON.stringify(r))}catch(e){}}
+r={text,kind};if(text.trim().length>20)try{localStorage.setItem(id,JSON.stringify(r))}catch(e){}}
 const no=['غلاف','فهرس','مراجع','مقدمة','فارغة'].find(t=>String(r.kind).includes(t));
 if(r.text.trim().length>20&&(!no||keepAll))out.push('[صفحة '+p+']\n'+r.text);else{skipped.push(p);why.push('ص'+N(p)+': '+(r.text.trim().length>20?no:'لم يُقرأ فيها شيء'))}}
 if(!out.length)throw Error('استُبعدت الصفحات كلها، '+why.join('، ')+'. اختر صفحات من صلب الكتاب، أو فعّل «أدرج كل ما أختار»');
@@ -114,6 +116,8 @@ return pdfjsLib.getDocument({data:await picked[0].arrayBuffer(),cMapUrl:base+'cm
 async function pageCanvas(doc,p){const pg=await doc.getPage(p),z=2000/pg.getViewport({scale:1}).width,vp=pg.getViewport({scale:z}),cv=document.createElement('canvas');cv.width=vp.width;cv.height=vp.height;const x=cv.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,cv.width,cv.height);await pg.render({canvasContext:x,viewport:vp}).promise;return cv}
 async function imgCanvas(f){const im=await createImageBitmap(f),z=Math.min(1,2400/Math.max(im.width,im.height)),cv=document.createElement('canvas');cv.width=im.width*z;cv.height=im.height*z;cv.getContext('2d').drawImage(im,0,0,cv.width,cv.height);return cv}
 const jpg=cv=>({mime:'image/jpeg',data:cv.toDataURL('image/jpeg',.92).split(',')[1]});
+let preview='';
+function blank(cv){const t=document.createElement('canvas');t.width=200;t.height=280;const x=t.getContext('2d');x.drawImage(cv,0,0,200,280);const d=x.getImageData(0,0,200,280).data;let n=0;for(let i=0;i<d.length;i+=4)if(d[i]+d[i+1]+d[i+2]<705)n++;return n<15}
 function views(cv){const half=y=>{const c=document.createElement('canvas');c.width=cv.width;c.height=Math.ceil(cv.height*.55);const cx=c.getContext('2d');cx.filter='grayscale(1) contrast(1.35)';cx.drawImage(cv,0,y,cv.width,c.height,0,0,c.width,c.height);return jpg(c)};return[jpg(cv),half(0),half(cv.height*.45)]}
 async function detect(bk,info){if(!picked.length||!localStorage.getItem('key_'+engine))return;const names=info.textContent,before=bk.value;info.textContent=names+' … يتعرّف على اسم الكتاب';
 try{let files=[],extra='';
@@ -151,7 +155,7 @@ const b=el('button','أعدّ الامتحان',c,'p'),s=el('small','',c);
 b.onclick=async()=>{
 if(!localStorage.getItem('key_'+engine)){s.textContent='أدخل المفتاح أولًا من «الإعدادات».';return}
 if(mode!=='text'&&!source){if(!picked.length){s.textContent='اختر ملفًّا أولًا.';return}b.disabled=true;s.textContent='يُقرأ الملف…';status=s;if(mode==='pdf')source='';
-let txt;try{txt=await readFiles()}catch(e){s.textContent=e.status===429?'نفد حدّ Gemini المجاني الآن. ما قُرئ من الصفحات محفوظ، فأعد المحاولة لاحقًا ليكمل من حيث وقف.':'تعذّرت قراءة الملف ('+e.message+'). ما قُرئ محفوظ.';b.disabled=false;return}b.disabled=false;mode='text';source=txt;draw();s.textContent=(status?.textContent.startsWith('استُبعدت')?status.textContent+'. ':'')+'راجع المقروء أعلاه وصحّحه وابحث عن [غير مقروء]، ثم اضغط «أعدّ الامتحان».';return}
+let txt;try{txt=await readFiles()}catch(e){s.textContent=e.status===429?'نفد حدّ Gemini المجاني الآن. ما قُرئ من الصفحات محفوظ، فأعد المحاولة لاحقًا ليكمل من حيث وقف.':'تعذّرت قراءة الملف ('+e.message+'). ما قُرئ محفوظ.';if(preview){el('small','هكذا رأى القارئ أول صفحة:',s);const im=el('img',null,s);im.src=preview;im.style.maxWidth='100%'}b.disabled=false;return}b.disabled=false;mode='text';source=txt;draw();s.textContent=(status?.textContent.startsWith('استُبعدت')?status.textContent+'. ':'')+'راجع المقروء أعلاه وصحّحه وابحث عن [غير مقروء]، ثم اضغط «أعدّ الامتحان».';return}
 if(source.trim().length<300){s.textContent='النص قصير؛ يلزم فقرتان على الأقل.';return}
 b.disabled=true;s.textContent='يُعدّ امتحانك، وقد يستغرق دقيقة…';
 try{
